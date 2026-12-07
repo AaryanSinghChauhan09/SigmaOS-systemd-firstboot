@@ -1,164 +1,200 @@
-//! SigmaOS-systemd-firstboot — CLI over the persistent firstboot store.
+//! SigmaOS-systemd-firstboot — first-boot identity CLI.
 //!
 //! Commands:
-//!   firstboot add <id> <name> [kind] [detail]
-//!   firstboot list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//!   status                    show hostname/LANG/timezone
+//!   hostname [name]           get or set hostname
+//!   locale [KEY [value]]      get locale.conf or set KEY=value
+//!   timezone [zone]           get or set timezone
+//!   timezones [filter]        list zoneinfo zones
+//!   apply --hostname H --lang L --tz Z   set all at once
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_SYSTEMD_FIRSTBOOT_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/systemd-firstboot.db` (default `~/.local/state/...`).
+//! Env: SIGMAOS_ETC_DIR, SIGMAOS_NO_SYSTEMCTL.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use systemd_firstboot::{Event, Firstboot, SystemdFirstboot};
+use systemd_firstboot::{
+    list_timezones, locale_get, locale_set, set_hostname, set_timezone, status, timezone,
+    valid_hostname, valid_timezone,
+};
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("systemd-firstboot: {msg}");
-    ExitCode::FAILURE
+    eprintln!("sigmaos-firstboot: {msg}");
+    ExitCode::from(1)
 }
 
-fn usage() -> ! {
-    eprintln!(
-        "usage: systemd-firstboot [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 firstboot add <id> <name> [kind] [detail]\n\
-         \x20 firstboot list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
-    std::process::exit(2);
-}
-
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_SYSTEMD_FIRSTBOOT_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/systemd-firstboot.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/systemd-firstboot.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("systemd-firstboot.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+fn usage() -> ExitCode {
+    eprintln!("usage: sigmaos-firstboot <status|hostname|locale|timezone|timezones|apply> ...");
+    ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        usage();
-    }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
+    let Some(cmd) = args.first() else {
+        return usage();
     };
-    let mut store = match SystemdFirstboot::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "firstboot" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_firstboot(Firstboot {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
+    match cmd.as_str() {
+        "status" => match status() {
+            Ok(s) => {
+                println!(
+                    "hostname: {}",
+                    if s.hostname.is_empty() {
+                        "(unset)"
+                    } else {
+                        &s.hostname
+                    }
+                );
+                println!(
+                    "LANG:     {}",
+                    if s.lang.is_empty() {
+                        "(unset)"
+                    } else {
+                        &s.lang
+                    }
+                );
+                println!(
+                    "timezone: {}",
+                    if s.timezone.is_empty() {
+                        "(unset)"
+                    } else {
+                        &s.timezone
+                    }
+                );
+                ExitCode::SUCCESS
             }
-            Some("list") => {
-                for m in store.firstboots() {
-                    println!("{}\t{}\t{}\t{}", m.id, m.name, m.kind, m.detail);
-                }
-            }
-            _ => usage(),
+            Err(e) => fail(e),
         },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+        "hostname" => {
+            if let Some(h) = args.get(1) {
+                if !valid_hostname(h) {
+                    return fail(format!("invalid hostname '{h}'"));
+                }
+                match set_hostname(h) {
+                    Ok(()) => {
+                        println!("hostname = {h}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(e),
+                }
+            } else {
+                match systemd_firstboot::hostname() {
+                    Ok(h) => {
+                        println!("{h}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(e),
                 }
             }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
+        }
+        "locale" => match (args.get(1), args.get(2)) {
+            (Some(key), Some(val)) => match locale_set(key, val) {
+                Ok(()) => {
+                    println!("{key}={val}");
+                    ExitCode::SUCCESS
                 }
-            }
-            _ => usage(),
+                Err(e) => fail(e),
+            },
+            (Some(key), None) => match locale_get(key) {
+                Ok(Some(v)) => {
+                    println!("{v}");
+                    ExitCode::SUCCESS
+                }
+                Ok(None) => fail(format!("{key}: unset")),
+                Err(e) => fail(e),
+            },
+            _ => match systemd_firstboot::locale_conf() {
+                Ok(kv) => {
+                    for (k, v) in kv {
+                        println!("{k}={v}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            },
         },
-        "stats" => {
-            println!("firstboots: {}", store.firstboot_count());
-            println!("events: {}", store.event_count());
+        "timezone" => {
+            if let Some(tz) = args.get(1) {
+                if !valid_timezone(tz) {
+                    return fail(format!("invalid timezone '{tz}'"));
+                }
+                match set_timezone(tz) {
+                    Ok(()) => {
+                        println!("timezone = {tz}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(e),
+                }
+            } else {
+                match timezone() {
+                    Ok(t) => {
+                        println!("{t}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(e),
+                }
+            }
+        }
+        "timezones" => {
+            let filter = args.get(1).map(String::as_str).unwrap_or("");
+            let zones = list_timezones();
+            let mut n = 0;
+            for z in zones {
+                if filter.is_empty() || z.contains(filter) {
+                    println!("{z}");
+                    n += 1;
+                }
+            }
+            eprintln!("({n} zones)");
+            ExitCode::SUCCESS
+        }
+        "apply" => {
+            let mut h = None;
+            let mut lang = None;
+            let mut tz = None;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--hostname" => {
+                        h = args.get(i + 1).cloned();
+                        i += 2;
+                    }
+                    "--lang" => {
+                        lang = args.get(i + 1).cloned();
+                        i += 2;
+                    }
+                    "--tz" | "--timezone" => {
+                        tz = args.get(i + 1).cloned();
+                        i += 2;
+                    }
+                    _ => return usage(),
+                }
+            }
+            if h.is_none() && lang.is_none() && tz.is_none() {
+                return usage();
+            }
+            if let Some(h) = &h {
+                if !valid_hostname(h) {
+                    return fail(format!("invalid hostname '{h}'"));
+                }
+                if let Err(e) = set_hostname(h) {
+                    return fail(e);
+                }
+            }
+            if let Some(l) = &lang {
+                if let Err(e) = locale_set("LANG", l) {
+                    return fail(e);
+                }
+            }
+            if let Some(t) = &tz {
+                if !valid_timezone(t) {
+                    return fail(format!("invalid timezone '{t}'"));
+                }
+                if let Err(e) = set_timezone(t) {
+                    return fail(e);
+                }
+            }
+            println!("applied");
+            ExitCode::SUCCESS
         }
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
