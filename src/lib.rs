@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn hostname_roundtrip() {
-        let _g = LOCK.lock().unwrap();
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let etc = tmp_etc();
         unsafe {
             std::env::set_var("SIGMAOS_ETC_DIR", &etc);
@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn locale_parse_and_set() {
-        let _g = LOCK.lock().unwrap();
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let etc = tmp_etc();
         fs::write(
             etc.join("locale.conf"),
@@ -369,7 +369,7 @@ mod tests {
 
     #[test]
     fn timezone_roundtrip() {
-        let _g = LOCK.lock().unwrap();
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let etc = tmp_etc();
         unsafe {
             std::env::set_var("SIGMAOS_ETC_DIR", &etc);
@@ -385,7 +385,7 @@ mod tests {
 
     #[test]
     fn status_live() {
-        let _g = LOCK.lock().unwrap();
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             std::env::set_var("SIGMAOS_NO_SYSTEMCTL", "1");
         }
