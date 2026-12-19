@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#![cfg_attr(not(test), forbid(unsafe_code))]
 //! SigmaOS-systemd-firstboot: first-boot system identity setup.
 //!
 //! Like `systemd-firstboot(8)`: set hostname, locale and timezone
