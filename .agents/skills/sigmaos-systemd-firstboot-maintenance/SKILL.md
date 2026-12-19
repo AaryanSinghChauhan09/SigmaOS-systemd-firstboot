@@ -1,6 +1,6 @@
 ---
 name: sigmaos-systemd-firstboot-maintenance
-description: Maintain SigmaOS-systemd-firstboot (system): systemd firstboot
+description: "Maintain SigmaOS-systemd-firstboot (system): systemd firstboot"
 ---
 
 # SigmaOS-systemd-firstboot Maintenance & Parity Skill
