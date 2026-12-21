@@ -7,7 +7,7 @@ description = "systemd firstboot"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-systemd-firstboot"]
 depends_on = []
 
 [maturity]
