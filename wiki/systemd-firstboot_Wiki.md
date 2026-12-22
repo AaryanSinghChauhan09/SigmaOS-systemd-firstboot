@@ -4,7 +4,7 @@ systemd firstboot
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-systemd-firstboot`
 - **Maturity:** Implemented
 - **Language:** rust
 
