@@ -89,7 +89,7 @@ Section: utils
 Priority: optional
 Depends: libc6
 Description: systemd firstboot
- systemd firstboot
+ SigmaOS component: systemd firstboot
 CTL
 
 PKG_DESC="$(sed -n 's/^Description: //p' "${STAGE}/DEBIAN/control" | head -1)"
