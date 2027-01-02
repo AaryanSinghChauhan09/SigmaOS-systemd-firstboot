@@ -1,0 +1,1 @@
+**SigmaOS-systemd-firstboot** · [Repository](https://github.com/AaryanSinghChauhan09/SigmaOS-systemd-firstboot) · [Issues](https://github.com/AaryanSinghChauhan09/SigmaOS-systemd-firstboot/issues) · [SigmaOS Wiki](https://github.com/AaryanSinghChauhan09/SigmaOS/wiki)
